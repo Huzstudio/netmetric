@@ -1,0 +1,132 @@
+name: NetMetric CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            runtime-id: linux-x64
+          - runner: ubuntu-24.04-arm
+            runtime-id: linux-arm64
+          - runner: windows-2025
+            runtime-id: win-x64
+          - runner: windows-11-arm
+            runtime-id: win-arm64
+          - runner: macos-15-intel
+            runtime-id: osx-x64
+          - runner: macos-latest
+            runtime-id: osx-arm64
+      fail-fast: false
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore NetMetric.sln --locked-mode -p:ContinuousIntegrationBuild=true
+      - run: dotnet build NetMetric.sln -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Discover performance benchmarks
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: dotnet run --project benchmarks/NetMetric.Benchmarks -c Release --no-build -- --list flat
+      - name: Install Prometheus tools
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          archive=prometheus-3.17.0.linux-amd64.tar.gz
+          curl --fail --show-error --silent --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://github.com/prometheus/prometheus/releases/download/v3.17.0/$archive"
+          printf '%s  %s\n' 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427 "$RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" --strip-components=1 "${archive%.tar.gz}/promtool" "${archive%.tar.gz}/prometheus"
+          echo "NETMETRIC_PROMTOOL=$RUNNER_TEMP/promtool" >> "$GITHUB_ENV"
+          echo "PROMETHEUS=$RUNNER_TEMP/prometheus" >> "$GITHUB_ENV"
+      - run: dotnet test NetMetric.sln -c Release --no-build --no-restore --filter 'Category!=BackendIntegration'
+      - name: Verify example metrics in Prometheus
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          archive=otelcol-contrib_0.167.0_linux_amd64.tar.gz
+          curl --fail --show-error --silent --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.167.0/$archive"
+          printf '%s  %s\n' d18d46290e760f6bdd3bed1a5d867e3431609532f429976d70082f37418872b8 "$RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" otelcol-contrib
+          OTELCOL="$RUNNER_TEMP/otelcol-contrib" bash examples/smoke-test.sh
+      - name: Install native AOT compiler dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes clang zlib1g-dev
+      - name: Verify all NuGet packages with independent consumers
+        shell: bash
+        env:
+          NETMETRIC_RUNTIME_ID: ${{ matrix.runtime-id }}
+        run: bash eng/package-consumer-smoke.sh --no-build
+      - name: Verify package API compatibility
+        if: matrix.runtime-id == 'linux-x64'
+        run: bash eng/api-compat-check.sh --no-build
+
+  backend-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      rabbitmq:
+        image: rabbitmq:4.4.2-management
+        env:
+          RABBITMQ_DEFAULT_USER: netmetric
+          RABBITMQ_DEFAULT_PASS: netmetric_ci
+        ports: [5672/tcp, 15672/tcp]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 20
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_USER: netmetric
+          POSTGRES_PASSWORD: netmetric_ci
+          POSTGRES_DB: netmetric
+        ports: [5432/tcp]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U netmetric -d netmetric"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:7.4.2-alpine
+        ports: [6379/tcp]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+      kafka:
+        image: apache/kafka:4.1.2
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/NetMetric.Tests/NetMetric.Tests.csproj --locked-mode -p:ContinuousIntegrationBuild=true
+      - name: Test RabbitMQ, PostgreSQL, Redis, and Kafka
+        env:
+          NETMETRIC_REQUIRE_BACKEND_TESTS: '1'
+          NETMETRIC_RABBITMQ_AMQP_URI: amqp://netmetric:netmetric_ci@127.0.0.1:${{ job.services.rabbitmq.ports['5672'] }}/%2F
+          NETMETRIC_RABBITMQ_MANAGEMENT_URI: http://127.0.0.1:${{ job.services.rabbitmq.ports['15672'] }}/
+          NETMETRIC_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=netmetric;Username=netmetric;Password=netmetric_ci
+          NETMETRIC_REDIS_CONNECTION_STRING: 127.0.0.1:${{ job.services.redis.ports['6379'] }}
+          NETMETRIC_KAFKA_BOOTSTRAP_SERVERS: 127.0.0.1:9092
+        run: dotnet test tests/NetMetric.Tests/NetMetric.Tests.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true --filter Category=BackendIntegration

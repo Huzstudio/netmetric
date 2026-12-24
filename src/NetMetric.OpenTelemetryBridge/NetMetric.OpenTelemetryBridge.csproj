@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<Description>
+			Exports NetMetric metrics to OpenTelemetry. Provides a high-performance bridge between IMetric and OpenTelemetry's Meter API.
+			Supports gauges, counters, histograms, and multi-sample metrics. Includes customizable attribute mapping, quantile export modes, and error handling.
+		</Description>
+		<PackageTags>
+			netmetric;opentelemetry;bridge;metrics;telemetry;dotnet;observability;meter;exporter;monitoring;instrumentation
+		</PackageTags>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Google.Api.CommonProtos" />
+		<PackageReference Include="Google.Protobuf" />
+		<PackageReference Include="Grpc.Net.Client" />
+		<PackageReference Include="Grpc.Tools" PrivateAssets="All" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+		<PackageReference Include="OpenTelemetry" />
+		<PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\NetMetric.Abstractions\NetMetric.Abstractions.csproj" />
+		<ProjectReference Include="..\NetMetric.OpenTelemetryBridge.Abstractions\NetMetric.OpenTelemetryBridge.Abstractions.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Protobuf Include="Protos/opentelemetry/proto/**/*.proto" ProtoRoot="Protos" GrpcServices="None" Access="Internal" />
+		<Protobuf Update="Protos/opentelemetry/proto/collector/metrics/v1/metrics_service.proto" GrpcServices="Client" />
+		<None Include="Protos/LICENSE" Pack="true" PackagePath="licenses/opentelemetry-proto/" />
+	</ItemGroup>
+
+</Project>

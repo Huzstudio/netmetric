@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
+		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+		<EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+		<EnableAotAnalyzer>false</EnableAotAnalyzer>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../../src/NetMetric.OpenTelemetryBridge.DependencyInjection/NetMetric.OpenTelemetryBridge.DependencyInjection.csproj" />
+		<Compile Include="../Common/ExampleMetrics.cs" Link="ExampleMetrics.cs" />
+	</ItemGroup>
+</Project>

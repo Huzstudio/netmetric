@@ -1,0 +1,11 @@
+.DS_Store
+.vs/
+**/bin/
+**/obj/
+TestResults/
+artifacts/
+BenchmarkDotNet.Artifacts/
+
+/AGENTS.md
+/analytics.md
+/DEVELOPMENT.md

@@ -1,0 +1,47 @@
+groups:
+  - name: netmetric-example
+    rules:
+      - alert: NetMetricAspNetCoreScrapeDown
+        expr: up{job="aspnetcore"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: NetMetric ASP.NET Core scrape is unavailable
+          description: Prometheus cannot scrape the NetMetric ASP.NET Core example at {{ $labels.instance }}.
+
+      - alert: NetMetricAspNetCoreReadinessMissing
+        expr: up{job="aspnetcore"} == 1 unless on (job, instance) netmetric_example_up{job="aspnetcore"}
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: NetMetric ASP.NET Core readiness metric is missing
+          description: The target is scrapeable, but netmetric_example_up has not been exposed for {{ $labels.instance }}.
+
+      - alert: NetMetricAspNetCoreNotReady
+        expr: netmetric_example_up{job="aspnetcore"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: NetMetric ASP.NET Core example is not ready
+          description: The example readiness metric is 0 for {{ $labels.instance }}.
+
+      - alert: NetMetricCollectorScrapeDown
+        expr: up{job="collector"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: NetMetric OpenTelemetry Collector scrape is unavailable
+          description: Prometheus cannot scrape the Collector endpoint at {{ $labels.instance }}.
+
+      - alert: NetMetricAspNetCoreOtlpSeriesMissing
+        expr: up{job="collector"} == 1 unless on (job, instance) netmetric_example_up{job="collector", service_name="netmetric-aspnetcore"}
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: NetMetric ASP.NET Core OTLP series is missing
+          description: The Collector endpoint is scrapeable, but it has not exposed the ASP.NET Core readiness series.
